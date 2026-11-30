@@ -1,0 +1,75 @@
+variables:
+  # -------------------------------------------------------------------------
+  # gitlab_repo_health.py configuration.
+  #
+  # The script reads these from the environment via os.getenv(). GitLab
+  # injects project CI/CD variables (Settings > CI/CD > Variables) into the
+  # job environment automatically, so a variable defined there is picked up
+  # with no further wiring and OVERRIDES the defaults declared here.
+  #
+  # Define in Settings > CI/CD > Variables (do NOT commit secrets):
+  #   GITLAB_TOKEN  - PAT with read_api scope (mark Masked + Protected)
+  #   GITLAB_GROUP  - group full path or display name to scan
+  # -------------------------------------------------------------------------
+  GITLAB_URL: "https://gitlab.com"
+  RECENCY_DAYS: "182"
+
+  # -------------------------------------------------------------------------
+  # Email delivery of the generated report - CURRENTLY DISABLED in the script.
+  # Replace these example values once the send call is re-enabled. If the
+  # relay needs auth, add SMTP_USER / SMTP_PASSWORD as Masked CI/CD variables.
+  # -------------------------------------------------------------------------
+  SMTP_HOST: "smtp.example.com"
+  SMTP_PORT: "25"
+  SMTP_USE_TLS: "false"
+  EMAIL_FROM: "noreply@example.com"
+  EMAIL_TO: "team@example.com"
+
+# Pipelines do NOT run automatically on commits, pushes or merge requests.
+# They start only from the UI (web), a pipeline schedule, or the API.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "api"'
+    - when: never
+
+stages:
+  - test
+
+# -----------------------------------------------------------------------------
+# Compile-check and run the repo health tool.
+# -----------------------------------------------------------------------------
+test:python:
+  stage: test
+  image: "python:3.11-slim"
+
+  script:
+    - echo "=== Python ==="
+    - python3 --version
+
+    # No dependency install step: the tool uses only the standard library.
+    - echo "=== Syntax check (compile module) ==="
+    - python3 -m compileall -q gitlab_repo_health.py
+
+    - echo "=== Import check ==="
+    - python3 -c "import gitlab_repo_health; print('module imports OK')"
+
+    # Without GITLAB_TOKEN / GITLAB_GROUP the script falls back to an
+    # interactive prompt, which has no TTY in CI. Fail fast instead.
+    - echo "=== Config ==="
+    - echo "GITLAB_URL=$GITLAB_URL"
+    - echo "RECENCY_DAYS=$RECENCY_DAYS"
+    - echo "GITLAB_GROUP=$GITLAB_GROUP"
+    - '[ -n "$GITLAB_TOKEN" ] || { echo "ERROR: GITLAB_TOKEN is not set (define it in Settings > CI/CD > Variables)."; exit 1; }'
+    - '[ -n "$GITLAB_GROUP" ] || { echo "ERROR: GITLAB_GROUP is not set (define it in Settings > CI/CD > Variables)."; exit 1; }'
+
+    - echo "=== Generating repo health report ==="
+    - python3 gitlab_repo_health.py
+    - ls -la repo_health_report.xlsx
+
+  artifacts:
+    when: always
+    paths:
+      - repo_health_report.xlsx
+    expire_in: 1 week

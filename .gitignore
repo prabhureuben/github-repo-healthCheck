@@ -1,0 +1,11 @@
+
+__pycache__/
+*.pyc
+
+# Generated report
+repo_health_report.xlsx
+
+# Stray console log captures
+run*.txt
+
+.env
